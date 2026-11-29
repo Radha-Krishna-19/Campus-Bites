@@ -1,90 +1,70 @@
 # Campus Bites
 
-Smart canteen ordering for Amrita Vishwa Vidyapeetham. Students browse live menus from the **Sopanam**, **MBA** and **Samudra** canteens, order from any (or all) of them in one checkout, pay online, and pick up with a token number instead of queueing. Kitchen crews get a live order board, and managers get revenue analytics.
+Pre-order from your organisation's canteens, skip the queue, collect with a code.
+It started at Amrita Vishwa Vidyapeetham with the **Sopanam**, **MBA** and **Samudra**
+canteens, and is built so any college or office can run its own copy.
 
-**Live demo:** https://radha-krishna-19.github.io/Campus-Bites/
+**UI demo:** https://radha-krishna-19.github.io/Campus-Bites/
 
-## Features
+> **Status.** The demo is the *original* interface running on a fake in-browser backend
+> (`frontend/src/utils/demoBackend.js`). The real backend below is new and tested, and the
+> interface is being rebuilt on top of it. It is not deployed yet.
 
-- **Three canteens, one cart** — mixed carts are split into one order and pickup token per canteen
-- **Live order tracking** — Paid → Preparing → Ready, pushed to the student in real time
-- **Crew dashboard** — each kitchen sees only its own orders and marks them ready / collected
-- **Management analytics** — revenue, order count, average order value, per-canteen breakdown and top sellers
-- **Menu management** — add dishes, update stock, toggle availability
-- **Nutrition assistant** — meal suggestions for how you feel (stressed, tired, cold…) and a 7-day plan for protein / carb / calorie goals
-- **Spending tracker** — daily, weekly and monthly totals with bill history
-- **Filters** — search, category, veg-only, dairy / gluten / nut free, sort by price, calories or protein
-- Interactive UI: custom cursor, magnetic buttons, 3D tilt cards, scroll animations
+The first version was a three-person college project.
 
-## Demo accounts
+## The backend
 
-| Portal | Login |
-| --- | --- |
-| Student | `CB.SC.U4CSE23001` / `demo123` (or register a new roll number) |
-| Crew | `crew.sopanam@amrita.edu`, `crew.mba@amrita.edu`, `crew.samudra@amrita.edu` / `crew123` |
-| Management | `canteenmanager@amrita.edu` / `admin123` (per-canteen: `sopanam-admin@amrita.edu` / `sopanam123`, etc.) |
+FastAPI, MongoDB (transactions), Socket.IO. What it guarantees, each with tests against a real database:
 
-Each login page also has one-click demo buttons.
+| Promise | How |
+|---|---|
+| The last dosa is sold once, a slot never overfills | one atomic "take N if N are left" counter |
+| A double-tap never orders twice | idempotency key + unique index + transaction |
+| Nobody sets their own price | the request can't contain one |
+| Crew can't touch another canteen | checked on the server, answered with 404 |
+| Signing out works at once, even for a copied token | the session is checked on every request |
+| A pickup code can't be guessed | 5 attempts, claimed before they are compared |
 
-## Tech stack
+`backend/scripts/mutate.py` breaks 23 protections one by one and checks that a test fails each time.
+Rules and security decisions: [SPEC.md](SPEC.md).
 
-- **Frontend:** React 19, React Router, Tailwind CSS, shadcn/ui (Radix), Framer Motion, Socket.IO client
-- **Backend:** FastAPI, MongoDB (Motor), Socket.IO, JWT auth, Razorpay
+```
+backend/app/
+  core/       settings, database, security, counters, middleware, roles
+  services/   the rules: accounts, sessions, catalog, checkout, orders, reports, realtime
+  routers/    HTTP in, HTTP out
+  schemas.py  every request body
+```
 
-## How the demo runs without a server
+## Run the backend
 
-GitHub Pages only serves static files, so when the frontend is built **without** `REACT_APP_BACKEND_URL` it runs in demo mode: an in-browser implementation of the API (`frontend/src/utils/demoBackend.js`) stores data in `localStorage`, simulates the kitchen, and emits the same live order updates as the real Socket.IO server. Set `REACT_APP_BACKEND_URL` to use the FastAPI backend instead.
+Python 3.11+ and MongoDB 8 as a replica set. `scripts/local_db.py` starts one if `mongod` is
+installed or placed in `backend/.tools/`.
 
-## Running locally
+```powershell
+cd backend
+python -m venv ..\.venv
+..\.venv\Scripts\activate
+pip install -r requirements-dev.txt
+copy .env.example .env        # then fill in SECRET_KEY
+python scripts/local_db.py    # in its own terminal
+python -m app.cli seed        # demo canteens and accounts (never in production)
+uvicorn app.main:create --factory --reload
+```
 
-### Frontend only (demo mode)
+API docs: http://127.0.0.1:8000/api/docs (development only).
+A real installation starts with `python -m app.cli create-admin you@college.edu`.
 
-```bash
+```powershell
+pytest                        # tests (start their own database)
+ruff check .                  # lint
+python -m scripts.smoke       # the real server, one real order, start to finish
+```
+
+## Run the old interface (demo mode)
+
+```powershell
 cd frontend
 yarn install
 yarn start
-```
-
-Open http://localhost:3000/Campus-Bites/
-
-### Full stack
-
-Requires Python 3.11+ and a MongoDB instance (local, Docker, or MongoDB Atlas).
-
-```bash
-cd backend
-python -m venv venv
-venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env           # then edit the values
-python seed_data.py
-uvicorn server:socket_app --reload --port 8001
-```
-
-In another terminal:
-
-```bash
-cd frontend
-echo REACT_APP_BACKEND_URL=http://localhost:8001 > .env
-yarn start
-```
-
-Payments run in test mode until `RAZORPAY_ENABLED` is switched on in `backend/server.py` with real Razorpay keys.
-
-## Deployment
-
-Pushing to `main` runs `.github/workflows/deploy.yml`, which builds the frontend and publishes it to GitHub Pages.
-
-## Project structure
-
-```
-backend/
-  server.py        FastAPI app, REST endpoints, Socket.IO events
-  models.py        Pydantic models
-  ai_service.py    Nutrition assistant (rule-based, no external API)
-  seed_data.py     Seeds canteens, menus and staff accounts from seed_menu.json
-frontend/src/
-  pages/           Landing, student, crew and management screens
-  components/      Custom cursor, tilt cards, magnetic buttons, shadcn/ui
-  utils/           API client, demo backend, auth, cart, socket
 ```

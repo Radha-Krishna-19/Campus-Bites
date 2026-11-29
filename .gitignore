@@ -25,3 +25,12 @@ venv/
 
 # Logs
 *.log
+
+# Local database
+.tools/
+.data/
+
+# Private notes
+CLAUDE.md
+PLAN.md
+private/
